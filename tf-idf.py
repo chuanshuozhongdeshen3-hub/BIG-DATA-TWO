@@ -10,11 +10,15 @@ from wordcloud import WordCloud
 
 
 DATA_PATH = Path("data/douban_comments.csv")
-STOPWORD_PATH = Path("stopwords.txt")  # Optional extra stopword file
+# 支持多个停用词文件，按顺序加载并合并
+STOPWORD_PATHS = [
+    Path("stopwords.txt"),
+    Path("data/chineseStopWords.txt"),
+]
 TFIDF_OUTPUT = Path("data/tfidf_top_words.csv")
 WORDCLOUD_OUTPUT = Path("data/wordcloud.png")
 
-# Basic Chinese stopword set; can be extended via stopwords.txt
+# 基础停用词
 BASE_STOPWORDS: Set[str] = {
     "的",
     "了",
@@ -59,14 +63,23 @@ BASE_STOPWORDS: Set[str] = {
 }
 
 
-def load_stopwords(extra_path: Path | None = None) -> Set[str]:
+def _read_stopfile(path: Path) -> List[str]:
+    # 尝试 UTF-8，其次 gb18030，避免因编码报错中断
+    encodings = ["utf-8", "utf-8-sig", "gb18030"]
+    for enc in encodings:
+        try:
+            with path.open("r", encoding=enc, errors="ignore") as f:
+                return [line.strip() for line in f if line.strip()]
+        except Exception:
+            continue
+    return []
+
+
+def load_stopwords(paths: List[Path] | None = None) -> Set[str]:
     stopwords = set(BASE_STOPWORDS)
-    if extra_path and extra_path.exists():
-        with extra_path.open("r", encoding="utf-8") as f:
-            for line in f:
-                word = line.strip()
-                if word:
-                    stopwords.add(word)
+    for p in paths or []:
+        if p.exists():
+            stopwords.update(_read_stopfile(p))
     return stopwords
 
 
@@ -134,7 +147,7 @@ def main() -> None:
     df["comment"] = df["comment"].astype(str).apply(clean_text)
     df = df[df["comment"].ne("")].drop_duplicates(subset=["comment"])
 
-    stopwords = load_stopwords(STOPWORD_PATH)
+    stopwords = load_stopwords(STOPWORD_PATHS)
     tokens = df["comment"].apply(tokenize).apply(lambda t: remove_stopwords(t, stopwords))
     df["tokens"] = tokens
     df["segmented"] = df["tokens"].apply(lambda t: " ".join(t))
